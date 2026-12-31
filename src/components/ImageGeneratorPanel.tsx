@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ImagePlus,
-  Loader2,
+  Layers,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -22,6 +22,7 @@ import type {
   ImageSlot,
   ImageStyleKey,
 } from '../types/lamacca';
+import { generateEducationalIllustration } from '../lib/illustrationGenerator';
 import { buildDefaultImagePrompt, isSafeDataImageUrl } from '../lib/lamaccaEngine';
 
 interface ImageGeneratorPanelProps {
@@ -84,9 +85,9 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
   const [prompt, setPrompt] = useState<string>(() =>
     buildDefaultImagePrompt(data, 'stimulus_a')
   );
-  const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const variantRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     setPrompt(buildDefaultImagePrompt(data, slot));
@@ -100,67 +101,95 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
     setSuccessMsg('Prompt otomatis diisi sesuai topik dan penempatan gambar.');
   };
 
-  const handleGenerate = async (targetSlot: ImageSlot = slot, customPrompt?: string) => {
+  const handleGenerate = (
+    targetSlot: ImageSlot = slot,
+    customPrompt?: string,
+    nextVariant = false,
+  ) => {
     const finalPrompt = (customPrompt ?? prompt).trim();
     if (finalPrompt.length < 3) {
       setErrorMsg('Tuliskan deskripsi gambar minimal 3 karakter sebelum membuat gambar.');
       return;
     }
 
-    setIsGenerating(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-
     try {
-      const response = await fetch('/api/generate-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: finalPrompt,
-          style,
-          aspectRatio,
-        }),
+      setErrorMsg(null);
+      const prevVar = variantRef.current[targetSlot] ?? 0;
+      const variant = nextVariant ? prevVar + 1 : prevVar;
+      variantRef.current[targetSlot] = variant;
+
+      const imageUrl = generateEducationalIllustration({
+        data,
+        slot: targetSlot,
+        prompt: finalPrompt,
+        style,
+        aspectRatio,
+        variant,
       });
 
-      const payload = (await response.json().catch(() => ({}))) as {
-        imageUrl?: string;
-        prompt?: string;
-        style?: ImageStyleKey;
-        aspectRatio?: ImageAspectRatio;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(
-          payload.error || 'Gagal membuat gambar otomatis. Periksa konfigurasi server Gemini.'
-        );
-      }
-
-      if (!payload.imageUrl || !isSafeDataImageUrl(payload.imageUrl)) {
-        throw new Error('Format gambar yang dikembalikan server tidak valid atau tidak aman.');
+      if (!isSafeDataImageUrl(imageUrl)) {
+        throw new Error('Format gambar ilustrasi tidak valid.');
       }
 
       onImageGenerated({
         slot: targetSlot,
-        url: payload.imageUrl,
-        prompt: payload.prompt ?? finalPrompt,
+        url: imageUrl,
+        prompt: finalPrompt,
         caption: `${getSlotLabel(targetSlot)} — ${data.topik}`,
-        style: payload.style ?? style,
-        aspectRatio: payload.aspectRatio ?? aspectRatio,
+        style,
+        aspectRatio,
         createdAt: new Date().toISOString(),
       });
 
       setSuccessMsg(
-        `Gambar berhasil dibuat untuk ${getSlotLabel(targetSlot)} dan otomatis disisipkan ke dokumen & unduhan.`
+        `Gambar berhasil dibuat langsung untuk ${getSlotLabel(targetSlot)} tanpa kunci API dan otomatis disisipkan ke dokumen & unduhan.`
       );
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Terjadi kesalahan saat menghubungi layanan pembuat gambar.'
+          : 'Terjadi kesalahan saat membuat ilustrasi gambar.'
       );
-    } finally {
-      setIsGenerating(false);
+    }
+  };
+
+  const handleGenerateAll = () => {
+    try {
+      setErrorMsg(null);
+      for (const opt of SLOT_OPTIONS) {
+        const autoPrompt =
+          opt.key === slot && prompt.trim().length >= 3
+            ? prompt.trim()
+            : buildDefaultImagePrompt(data, opt.key);
+        const variant = variantRef.current[opt.key] ?? 0;
+        const imageUrl = generateEducationalIllustration({
+          data,
+          slot: opt.key,
+          prompt: autoPrompt,
+          style,
+          aspectRatio,
+          variant,
+        });
+        if (!isSafeDataImageUrl(imageUrl)) continue;
+        onImageGenerated({
+          slot: opt.key,
+          url: imageUrl,
+          prompt: autoPrompt,
+          caption: `${opt.label} — ${data.topik}`,
+          style,
+          aspectRatio,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      setSuccessMsg(
+        'Keempat gambar ilustrasi (Literasi, Numerasi, Sampul Modul & LKPD) berhasil dibuat dan otomatis terpasang di dokumen serta unduhan Word.'
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat seluruh gambar ilustrasi.'
+      );
     }
   };
 
@@ -184,7 +213,7 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
               Gambar Ilustrasi Otomatis (Literasi, Numerasi, Modul &amp; LKPD)
             </h3>
             <p className="text-[11px] text-sky-100">
-              Buat ilustrasi sesuai topik dan permintaan — otomatis terpasang di pratinjau, cetak A4, dan unduhan Word.
+              Langsung siap pakai tanpa kunci API — otomatis terpasang di pratinjau, cetak A4, dan unduhan Word.
             </p>
           </div>
         </div>
@@ -261,7 +290,7 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
               className="min-h-[108px] w-full rounded-xl border border-sky-200 bg-sky-50/30 px-3 py-2 text-xs leading-relaxed text-slate-800 outline-none transition focus:border-[#17669c] focus:bg-white focus:ring-2 focus:ring-sky-100"
             />
             <div className="mt-1 flex justify-between text-[10px] text-slate-500">
-              <span>Bahasa Indonesia maupun Inggris didukung.</span>
+              <span>Bahasa Indonesia maupun Inggris didukung. Berjalan lokal tanpa kunci API.</span>
               <span>{prompt.length}/800 karakter</span>
             </div>
           </div>
@@ -313,21 +342,19 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
-              disabled={isGenerating}
               onClick={() => handleGenerate(slot)}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0b324e] to-[#17669c] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:from-[#13527e] hover:to-[#0284c7] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0b324e] to-[#17669c] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:from-[#13527e] hover:to-[#0284c7]"
             >
-              {isGenerating ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Sedang Membuat Gambar...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  Generate Gambar Otomatis
-                </>
-              )}
+              <Sparkles className="h-4 w-4" />
+              Generate Gambar Otomatis
+            </button>
+            <button
+              type="button"
+              onClick={handleGenerateAll}
+              className="inline-flex items-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-4 py-2.5 text-xs font-bold text-[#0b324e] transition hover:bg-sky-100"
+            >
+              <Layers className="h-4 w-4" />
+              Buat Semua (4 Slot)
             </button>
           </div>
 
@@ -363,10 +390,10 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
             <div className="flex min-h-[190px] flex-col items-center justify-center rounded-xl border border-dashed border-sky-200 bg-white p-5 text-center">
               <ImagePlus className="mb-2 h-8 w-8 text-sky-400" />
               <p className="text-xs font-semibold text-[#0b324e]">
-                Belum ada gambar AI yang terpasang
+                Belum ada gambar ilustrasi yang terpasang
               </p>
               <p className="mt-1 max-w-[240px] text-[11px] leading-relaxed text-slate-500">
-                Pilih penempatan, sesuaikan prompt, lalu klik Generate Gambar Otomatis untuk menyisipkan ilustrasi ke dokumen.
+                Pilih penempatan lalu klik Generate Gambar Otomatis atau Buat Semua (4 Slot) untuk menyisipkan ilustrasi secara instan.
               </p>
             </div>
           ) : (
@@ -393,13 +420,12 @@ export const ImageGeneratorPanel: React.FC<ImageGeneratorPanelProps> = ({
                     <div className="flex items-center gap-1.5 pt-1">
                       <button
                         type="button"
-                        disabled={isGenerating}
                         onClick={() => {
                           setSlot(entry.slot);
                           setPrompt(entry.prompt);
-                          void handleGenerate(entry.slot, entry.prompt);
+                          handleGenerate(entry.slot, entry.prompt, true);
                         }}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-semibold text-[#13527e] transition hover:bg-sky-100 disabled:opacity-50"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-semibold text-[#13527e] transition hover:bg-sky-100"
                       >
                         <RefreshCw className="h-3 w-3" />
                         Buat Ulang

@@ -80,16 +80,14 @@ export function OutputWorkspace({
   };
 
   const handleToggleEdit = () => {
-    setIsEditMode((prev) => {
-      const next = !prev;
-      onNotify(
-        next
-          ? 'Mode sunting langsung aktif. Klik teks pada dokumen untuk mengubah.'
-          : 'Perubahan teks tersimpan pada tampilan saat ini.',
-        'info',
-      );
-      return next;
-    });
+    const next = !isEditMode;
+    setIsEditMode(next);
+    onNotify(
+      next
+        ? 'Mode sunting langsung aktif. Klik teks pada dokumen untuk mengubah.'
+        : 'Perubahan teks tersimpan pada tampilan saat ini.',
+      'info',
+    );
   };
 
   const handleCopy = async () => {
@@ -258,7 +256,7 @@ export function OutputWorkspace({
         </div>
       </div>
 
-      {/* Panel Generator Gambar Ilustrasi Otomatis (Gemini AI) */}
+      {/* Panel Generator Gambar Ilustrasi Otomatis (Lokal tanpa kunci API) */}
       <ImageGeneratorPanel
         data={data}
         generatedImages={generatedImages}
