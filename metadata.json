@@ -1,0 +1,6 @@
+{
+  "name": "GP - LAMACCA",
+  "description": "Generator Perangkat Pembelajaran Mendalam adaptif per pertemuan, lengkap dengan Modul Ajar, Matriks Pembelajaran, Rubrik SOLO, Bank Soal & Simulasi CBT, serta LKPD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
