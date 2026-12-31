@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Use relative asset paths so the built app renders properly both at root
+    // (/) and on GitHub Pages subpaths (e.g. /APK-PM-LAMACCA/).
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
